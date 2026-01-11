@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simulador Solar Financeiro Pro</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root { --primary: #2c3e50; --accent: #f1c40f; --success: #27ae60; --danger: #e74c3c; }
+        body { font-family: 'Segoe UI', Tahoma, sans-serif; background: #f4f7f6; padding: 20px; color: var(--primary); }
+        .dashboard { max-width: 1200px; margin: auto; display: grid; grid-template-columns: 350px 1fr; gap: 20px; }
+        .panel { background: white; padding: 25px; border-radius: 12px; box-shadow: 0 8px 30px rgba(0,0,0,0.05); }
+        h2 { margin-top: 0; font-size: 1.2rem; border-bottom: 2px solid var(--accent); padding-bottom: 10px; }
+        .input-group { margin-bottom: 15px; }
+        label { display: block; font-size: 0.9rem; font-weight: 600; margin-bottom: 5px; }
+        input { width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 6px; font-size: 1rem; }
+        .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 20px; }
+        .stat-box { background: #f8f9fa; padding: 15px; border-radius: 8px; text-align: center; }
+        .stat-box span { display: block; font-size: 1.1rem; font-weight: bold; color: var(--success); }
+        .chart-container { height: 450px; position: relative; }
+    </style>
+</head>
+<body>
+
+<div class="dashboard">
+    <div class="panel">
+        <h2>Parâmetros</h2>
+        
+        <div class="input-group">
+            <label>Investimento Total (R$)</label>
+            <input type="number" id="investimento" value="140000">
+        </div>
+
+        <div class="input-group">
+            <label>Economia Mensal Inicial (R$)</label>
+            <input type="number" id="economia" value="7600">
+        </div>
+
+        <div class="input-group">
+            <label>Juros do Financiamento (% a.m.)</label>
+            <input type="number" id="juros" value="1.5" step="0.1">
+        </div>
+
+        <div class="input-group">
+            <label>Prazo Financiamento (Meses)</label>
+            <input type="number" id="prazo" value="30">
+        </div>
+
+        <div class="input-group">
+            <label>Inflação de Energia (% ao ano)</label>
+            <input type="number" id="inflacao" value="8" step="0.5">
+        </div>
+
+        <button onclick="processar()" style="width:100%; padding:12px; background:var(--primary); color:white; border:none; border-radius:6px; cursor:pointer; font-weight:bold;">RECALCULAR</button>
+
+        <div class="stats">
+            <div class="stat-box">
+                <small>Parcela Est.</small>
+                <span id="displayParcela">R$ 0</span>
+            </div>
+            <div class="stat-box">
+                <small>Payback</small>
+                <span id="displayPayback">0 Anos</span>
+            </div>
+        </div>
+    </div>
+
+    <div class="panel">
+        <h2>Fluxo de Caixa Acumulado (25 Anos)</h2>
+        <div class="chart-container">
+            <canvas id="fluxoChart"></canvas>
+        </div>
+    </div>
+</div>
+
+<script>
+    let myChart;
+
+    function calcularParcela(p, i, n) {
+        if (i === 0) return p / n;
+        const taxa = i / 100;
+        return p * (taxa * Math.pow(1 + taxa, n)) / (Math.pow(1 + taxa, n) - 1);
+    }
+
+    function processar() {
+        const inv = parseFloat(document.getElementById('investimento').value);
+        const econInicial = parseFloat(document.getElementById('economia').value);
+        const juros = parseFloat(document.getElementById('juros').value);
+        const prazo = parseInt(document.getElementById('prazo').value);
+        const inflacaoAnual = parseFloat(document.getElementById('inflacao').value) / 100;
+
+        const parcela = calcularParcela(inv, juros, prazo);
+        document.getElementById('displayParcela').innerText = "R$ " + parcela.toFixed(0);
+
+        let saldoAcumulado = 0;
+        let etiquetas = [];
+        let valoresFluxo = [];
+        let econMensalAtual = econInicial;
+        let paybackMes = -1;
+
+        for (let mes = 1; mes <= 300; mes++) { // 25 anos = 300 meses
+            // Reajusta economia pela inflação a cada 12 meses
+            if (mes > 1 && mes % 12 === 1) {
+                econMensalAtual *= (1 + inflacaoAnual);
+            }
+
+            let custoMes = (mes <= prazo) ? parcela : 0;
+            let ganhoMes = econMensalAtual - custoMes;
+            
+            // No mês 0 (ou 1), consideramos o desembolso inicial se não for 100% financiado. 
+            // Aqui simulamos o fluxo de caixa operacional (Economia - Parcela).
+            saldoAcumulado += ganhoMes;
+
+            if (mes % 12 === 0) {
+                etiquetas.push("Ano " + (mes / 12));
+                // Subtraímos o investimento inicial para ver o ponto de retorno real
+                valoresFluxo.push(saldoAcumulado - inv);
+            }
+
+            if (paybackMes === -1 && (saldoAcumulado - inv) >= 0) {
+                paybackMes = mes;
+            }
+        }
+
+        document.getElementById('displayPayback').innerText = (paybackMes / 12).toFixed(1) + " Anos";
+        renderizarGrafico(etiquetas, valoresFluxo);
+    }
+
+    function renderizarGrafico(labels, data) {
+        const ctx = document.getElementById('fluxoChart').getContext('2d');
+        if (myChart) myChart.destroy();
+
+        myChart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: labels,
+                datasets: [{
+                    label: 'Resultado Líquido Acumulado (R$)',
+                    data: data,
+                    borderColor: '#27ae60',
+                    backgroundColor: 'rgba(39, 174, 96, 0.1)',
+                    fill: true,
+                    tension: 0.3
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    autocolors: false,
+                    annotation: { annotations: { line1: { type: 'line', yMin: 0, borderColor: 'rgb(255, 99, 132)', borderDash: [6, 6] } } }
+                },
+                scales: {
+                    y: {
+                        ticks: { callback: v => 'R$ ' + v.toLocaleString('pt-BR') }
+                    }
+                }
+            }
+        });
+    }
+
+    window.onload = processar;
+</script>
+
+</body>
+</html>
